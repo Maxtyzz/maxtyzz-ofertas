@@ -992,13 +992,13 @@ const DEFAULT_SETTINGS = {
   pixFeePct: 0.99,
   defaultMargin: 0.38,
   minMargin: 0.15,
-  pixDiscount: 0.05,
+  pixDiscount: 0,
   freeShippingEnabled: true,
   freeShippingFrom: 199,
-  standardShipping: 24.90,
+  standardShipping: 0,
   expressShipping: 39.90,
-  expressEnabled: true,
-  storePaymentLink: '',
+  expressEnabled: false,
+  storePaymentLink: 'https://link.mercadopago.com.br/jvimportes',
   whatsapp: '',
   couponEnabled: true,
   instFeePct: 1.99
@@ -1217,8 +1217,8 @@ const DEFAULT_SUPPLIERS = [
 ];
 
 const KEY = {
-  products: 'mxz_products_v6_links13',
-  settings: 'mxz_settings_v1',
+  products: 'mxz_products_v7_checkout',
+  settings: 'mxz_settings_v2_freteincluso',
   orders: 'mxz_orders_v1',
   suppliers: 'mxz_suppliers_v3_200',
   customers: 'mxz_customers_v1',
