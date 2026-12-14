@@ -999,7 +999,7 @@ const DEFAULT_SETTINGS = {
   expressShipping: 39.90,
   expressEnabled: false,
   storePaymentLink: 'https://link.mercadopago.com.br/jvimportes',
-  whatsapp: '',
+  whatsapp: '5584999847802',
   couponEnabled: true,
   instFeePct: 1.99
 };
@@ -1218,7 +1218,7 @@ const DEFAULT_SUPPLIERS = [
 
 const KEY = {
   products: 'mxz_products_v11_links200',
-  settings: 'mxz_settings_v2_freteincluso',
+  settings: 'mxz_settings_v3_whatsapp',
   orders: 'mxz_orders_v1',
   suppliers: 'mxz_suppliers_v3_200',
   customers: 'mxz_customers_v1',
@@ -2125,6 +2125,17 @@ function renderPaymentLinkBox(order) {
   }
   return '<div class="pay-link-box"><h3>' + icon('clock', 'ic-sm') + 'Como concluir o pagamento</h3><p>Seu pedido foi registrado e está aguardando pagamento. A loja vai disponibilizar o link de cobrança pelo contato informado. Se preferir, fale com a loja e informe o código <b>' + esc(order.id) + '</b>.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="#/ajuda">Falar com a loja</a><button type="button" class="btn btn-outline btn-sm" data-action="copy-text" data-value="' + escapeAttr(order.id) + '">' + icon('copy', 'ic-xs') + 'Copiar código</button></div></div>';
 }
+function renderWhatsAppOrderBox(order) {
+  const digits = onlyDigits(DB.settings.whatsapp || '');
+  if (!digits) return '';
+  const a = order.address || {};
+  const c = order.customer || {};
+  const items = (order.items || []).map(function (it) { return it.name + ' x' + it.qty; }).join('\n');
+  const addr = [a.street, a.number].filter(Boolean).join(', ') + (a.complement ? ' - ' + a.complement : '') + (a.neighborhood ? ', ' + a.neighborhood : '') + ', ' + (a.city || '') + '/' + (a.state || '') + ', CEP ' + (a.cep || '');
+  const msg = 'Olá! Fiz o pedido ' + order.id + ' na Maxtyzz Ofertas.\nProduto: ' + items + '\nTotal: ' + money(order.total) + '\nNome: ' + (c.name || '') + '\nTelefone: ' + (c.phone || '') + '\nEntrega: ' + addr + '\nJá paguei / vou pagar pelo Mercado Pago.';
+  const href = 'https://wa.me/' + digits + '?text=' + encodeURIComponent(msg);
+  return '<div class="pay-link-box"><h3>' + icon('phone', 'ic-sm') + ' Enviar pedido para a loja</h3><p>Depois de pagar, toque aqui para a loja receber seu endereço e preparar o envio.</p><a class="btn btn-primary btn-block" href="' + escapeAttr(href) + '" target="_blank" rel="noopener">Enviar pedido no WhatsApp</a></div>';
+}
 function renderOrderConfirmation(route) {
   const order = DB.orders.find(function (o) { return o.id === route.parts[1]; });
   if (!order) return renderNotFound();
@@ -2141,6 +2152,7 @@ function renderOrderConfirmation(route) {
       '<div class="ob-row"><span>Endereço</span><b style="max-width:26ch">' + esc(addr.street || '') + ', ' + esc(addr.number || '') + ' — ' + esc(addr.city || '') + '/' + esc(addr.state || '') + '</b></div>' +
     '</div>' +
     renderPaymentLinkBox(order) +
+    renderWhatsAppOrderBox(order) +
     (order.paymentStatus === 'Aguardando pagamento' ? '<button class="btn btn-outline btn-sm btn-block" data-action="thank-pay" data-id="' + esc(order.id) + '" style="margin-bottom:8px">Já fiz o pagamento</button>' : '') +
     '<div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center"><a class="btn btn-purple btn-sm" href="#/conta/pedidos">Acompanhar em Minha conta</a><a class="btn btn-ghost btn-sm" href="#/ofertas">Continuar comprando</a></div>' +
     '<div class="tiny muted" style="margin-top:12px">Guarde o código do pedido para acompanhar o pagamento e a entrega.</div>' +
@@ -2384,6 +2396,7 @@ function openOrderDetails(id) {
     '<div class="order-box" style="margin-bottom:10px"><div class="ob-row"><span>Pagamento</span><b>' + (order.paymentMethod === 'pix' ? 'Pix' : 'Cartão em ' + order.installments + 'x') + '</b></div><div class="ob-row"><span>Entrega</span><b>' + (order.shippingMethod === 'express' ? 'Expressa' : 'Padrão') + '</b></div><div class="ob-row"><span>Endereço</span><b style="max-width:26ch">' + esc(a.street || '') + ', ' + esc(a.number || '') + (a.complement ? ' — ' + esc(a.complement) : '') + '<br>' + esc(a.neighborhood || '') + ' • ' + esc(a.city || '') + '/' + esc(a.state || '') + '<br>CEP ' + esc(a.cep || '') + '</b></div>' + (order.tracking ? '<div class="ob-row"><span>Rastreio</span><b>' + esc(order.tracking) + '</b></div>' : '') + '</div>' +
     '<div class="order-box" style="margin-bottom:10px"><div class="small strong" style="margin-bottom:5px">Itens</div>' + (order.items || []).map(function (it) { return '<div class="ob-row"><span>' + it.qty + '× ' + esc(it.name) + '</span><b>' + money(it.price * it.qty) + '</b></div>'; }).join('') + '<div class="divider" style="margin:7px 0"></div>' + (totalDiscount > 0 ? '<div class="ob-row"><span>Desconto' + (order.discountType ? ' (' + esc(order.discountType) + ')' : '') + '</span><b>− ' + money(totalDiscount) + '</b></div>' : '') + '<div class="ob-row"><span>Frete</span><b>' + (order.freeShipping ? 'Grátis' : money(order.shipping)) + '</b></div>' + (order.interest > 0 ? '<div class="ob-row"><span>Juros do parcelamento</span><b>+ ' + money(order.interest) + '</b></div>' : '') + '<div class="ob-row" style="font-size:.9rem"><span><b>Total</b></span><b>' + money(order.total) + '</b></div></div>' +
     renderPaymentLinkBox(order) +
+    renderWhatsAppOrderBox(order) +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" data-action="reorder" data-id="' + esc(order.id) + '">Comprar de novo</button><button type="button" class="btn btn-primary btn-sm" data-action="close-modal">Fechar</button></div>' +
   '</div>');
 }
