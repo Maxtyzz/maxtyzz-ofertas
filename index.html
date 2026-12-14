@@ -1232,6 +1232,49 @@ const KEY = {
 };
 
 let DB = { products: [], settings: {}, orders: [], suppliers: [], customers: [] };
+/* Backend de pedidos (Supabase): preencher apos criar projeto e validar RLS.
+   publishableKey e publica por design; NUNCA usar secret/service_role aqui. */
+const BACKEND_ORDERS = { url: 'https://vljgnemojjkqvhoyrktj.supabase.co', publishableKey: 'sb_publishable_HkdoVOhZBxA8Pdk84L7Ayg_2nsBwde2', ownerEmail: 'marduke340@gmail.com' };
+function backendOrdersEnabled(){return !!(BACKEND_ORDERS.url&&BACKEND_ORDERS.publishableKey);}
+async function submitOrderToBackend(order){
+  if(!backendOrdersEnabled()) return false;
+  try{
+    const r=await fetch(BACKEND_ORDERS.url.replace(/\/$/,'')+'/rest/v1/orders',{
+      method:'POST',
+      headers:{'apikey':BACKEND_ORDERS.publishableKey,'Authorization':'Bearer '+BACKEND_ORDERS.publishableKey,'Content-Type':'application/json','Prefer':'return=minimal'},
+      body:JSON.stringify({id:order.id,payload:order,payment_status:order.paymentStatus,shipping_status:order.shippingStatus})
+    });
+    return r.ok;
+  }catch(e){return false;}
+}
+async function fetchOrdersFromBackend(password){
+  if(!backendOrdersEnabled()||!BACKEND_ORDERS.ownerEmail) return null;
+  const base=BACKEND_ORDERS.url.replace(/\/$/,'');
+  const login=await fetch(base+'/auth/v1/token?grant_type=password',{
+    method:'POST',headers:{'apikey':BACKEND_ORDERS.publishableKey,'Content-Type':'application/json'},
+    body:JSON.stringify({email:BACKEND_ORDERS.ownerEmail,password:password})});
+  if(!login.ok) return null;
+  const auth=await login.json();
+  const r=await fetch(base+'/rest/v1/orders?select=*&order=created_at.desc&limit=200',{
+    headers:{'apikey':BACKEND_ORDERS.publishableKey,'Authorization':'Bearer '+auth.access_token}});
+  if(!r.ok) return null;
+  const rows=await r.json();
+  return rows.map(function(row){const o=row.payload||{};o.paymentStatus=row.payment_status||o.paymentStatus;o.shippingStatus=row.shipping_status||o.shippingStatus;o.tracking=row.tracking||o.tracking||'';return o;});
+}
+
+async function syncBackendOrders(password){
+  try{
+    const remote=await fetchOrdersFromBackend(password);
+    if(!remote) return false;
+    const byId={};
+    DB.orders.forEach(function(o){byId[o.id]=o;});
+    remote.forEach(function(o){byId[o.id]=o;});
+    DB.orders=Object.values(byId).sort(function(a,b){return String(b.createdAt||'').localeCompare(String(a.createdAt||''));});
+    writeLS(KEY.orders,DB.orders);
+    return true;
+  }catch(e){return false;}
+}
+
 function readLS(key, fb) {
   try { const raw = localStorage.getItem(key); return raw == null ? fb : safeParse(raw, fb); }
   catch (e) { return fb; }
@@ -2093,6 +2136,7 @@ function submitCheckout(form) {
   };
   DB.orders.unshift(order);
   if (!saveOrders()) return;
+  submitOrderToBackend(order); /* grava no backend se configurado; WhatsApp continua como reserva */
   if (data.saveAddress && customer) {
     const current = DB.customers.find(function (c) { return c.id === customer.id; });
     if (current) {
@@ -2681,6 +2725,7 @@ async function handleMerchantSetup(form) {
   resetMerchantAttempts();
   showToast('Senha criada. Bem-vindo ao painel!');
   renderApp();
+  syncBackendOrders(password).then(function(ok){ if(ok){ showToast('Pedidos sincronizados.'); renderApp(); } });
 }
 async function handleMerchantLogin(form) {
   clearFormErrors(form);
@@ -2705,6 +2750,7 @@ async function handleMerchantLogin(form) {
   setMerchantSession(true);
   showToast('Acesso liberado.');
   renderApp();
+  syncBackendOrders(password).then(function(ok){ if(ok){ showToast('Pedidos sincronizados.'); renderApp(); } });
 }
 async function handleMerchantChangePassword(form) {
   clearFormErrors(form);
