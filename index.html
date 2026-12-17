@@ -982,14 +982,14 @@ function starsHTML(rating, cls) {
 /* ---------------- catalog / settings ---------------- */
 const PX = (id, ext) => 'https://images.pexels.com/photos/' + id + '/pexels-photo-' + id + (ext === 'png' ? '.png' : '.jpeg') + '?auto=compress&cs=tinysrgb&w=900&h=900&fit=crop';
 const CATEGORIES = [
-  { slug: 'games', name: 'Games', icon: 'zap', image: PX(16070479), tagline: 'Setup e acessórios para jogar melhor', lead: 'Controles, headsets e acessórios para deixar o setup mais confortável e divertido.' },
-  { slug: 'casa', name: 'Casa', icon: 'home', image: PX(31410610), tagline: 'Detalhes que transformam ambientes', lead: 'Achados de organização, iluminação e cozinha para o dia a dia em casa.' },
-  { slug: 'eletronicos', name: 'Eletrônicos', icon: 'zap', image: PX(3394650), tagline: 'Tecnologia que acompanha você', lead: 'Áudio, vestíveis e acessórios para conectar a sua rotina.' },
-  { slug: 'beleza', name: 'Beleza', icon: 'heart', image: PX(35579568), tagline: 'Autocuidado em alta', lead: 'Achadinhos de beleza e cuidado pessoal que estão bombando.' },
-  { slug: 'saude', name: 'Saúde', icon: 'heart', image: PX(35579568), tagline: 'Bem-estar todo dia', lead: 'Itens de saúde, fitness e bem-estar selecionados.' },
-  { slug: 'pet', name: 'Pet', icon: 'heart', image: PX(35579568), tagline: 'Para seu melhor amigo', lead: 'Achadinhos para cuidar do seu pet com carinho.' },
-  { slug: 'moda', name: 'Moda', icon: 'heart', image: PX(35579568), tagline: 'Achadinhos de moda', lead: 'Peças e acessórios em alta por preço bom.' },
-  { slug: 'infantil', name: 'Infantil', icon: 'heart', image: PX(35579568), tagline: 'Presentes que viram memórias', lead: 'Brinquedos e itens afetivos escolhidos com carinho para a infância.' }
+  { slug: 'games', name: 'Games', icon: 'zap', image: 'https://down-br.img.susercontent.com/file/br-11134201-23010-16y1yyrcw4lv08_tn', tagline: 'Setup e acessórios para jogar melhor', lead: 'Controles, headsets e acessórios para deixar o setup mais confortável e divertido.' },
+  { slug: 'casa', name: 'Casa', icon: 'home', image: 'https://down-br.img.susercontent.com/file/sg-11134201-7qve5-lic8j11ukmbxd5', tagline: 'Detalhes que transformam ambientes', lead: 'Achados de organização, iluminação e cozinha para o dia a dia em casa.' },
+  { slug: 'eletronicos', name: 'Eletrônicos', icon: 'zap', image: 'https://down-ph.img.susercontent.com/file/ph-11134207-7rash-m4u0nu10ox3i31', tagline: 'Tecnologia que acompanha você', lead: 'Áudio, vestíveis e acessórios para conectar a sua rotina.' },
+  { slug: 'beleza', name: 'Beleza', icon: 'heart', image: 'https://down-br.img.susercontent.com/file/br-11134207-7r98o-m0x2n6l27ali28', tagline: 'Autocuidado em alta', lead: 'Achadinhos de beleza e cuidado pessoal que estão bombando.' },
+  { slug: 'saude', name: 'Saúde', icon: 'heart', image: 'https://down-br.img.susercontent.com/file/br-11134207-81ztc-mjz6cnyv1ts3ae', tagline: 'Bem-estar todo dia', lead: 'Itens de saúde, fitness e bem-estar selecionados.' },
+  { slug: 'pet', name: 'Pet', icon: 'heart', image: 'https://down-br.img.susercontent.com/file/br-11134207-820m3-mtwvr2smodfm9d', tagline: 'Para seu melhor amigo', lead: 'Achadinhos para cuidar do seu pet com carinho.' },
+  { slug: 'moda', name: 'Moda', icon: 'heart', image: 'https://down-br.img.susercontent.com/file/br-11134207-820l4-mt7ycjiekcud19', tagline: 'Achadinhos de moda', lead: 'Peças e acessórios em alta por preço bom.' },
+  { slug: 'infantil', name: 'Infantil', icon: 'heart', image: 'https://down-br.img.susercontent.com/file/sg-11134201-7rcem-ls02n74iteqe83_tn.webp', tagline: 'Presentes que viram memórias', lead: 'Brinquedos e itens afetivos escolhidos com carinho para a infância.' }
 ];
 const DEFAULT_SETTINGS = {
   storeName: 'Maxtyzz Ofertas',
@@ -1267,8 +1267,8 @@ const KEY = {
   customerSession: 'mxz_customer_session_v1',
   cart: 'mxz_cart_v1',
   coupon: 'mxz_coupon_v1',
-  merchantAuth: 'mxz_merchant_auth_v1',
-  merchantLock: 'mxz_merchant_lock_v1',
+  merchantAuth: 'mxz_merchant_auth_v2_reset_20261217',
+  merchantLock: 'mxz_merchant_lock_v2_reset_20261217',
   merchantSession: 'mxz_merchant_session_v1',
   lastCustomer: 'mxz_last_customer_v1'
 };
@@ -2810,6 +2810,7 @@ function merchantGate(kind, message) {
         '<button class="btn btn-primary btn-block" type="submit">' + icon('lock', 'ic-sm') + 'Entrar no painel</button>') +
     '</form>' +
     '<div class="admin-note">' + icon('info', 'ic-sm') + '<span>' + (setup ? 'Sua senha não é exibida em nenhum lugar e fica salva apenas como um hash neste navegador. Guarde-a com cuidado.' : 'Por ser um site estático no GitHub Pages, esta senha é uma trava local deste navegador e não substitui autenticação de servidor.') + '</span></div>' +
+    (setup ? '' : '<div class="center" style="margin-top:13px"><button type="button" class="link-arrow" data-action="merchant-reset-password" style="background:none;border:0;cursor:pointer">Esqueci a senha — resetar neste navegador</button></div>') +
     '<div class="center" style="margin-top:13px"><a class="link-arrow" href="#/home">' + icon('arrowLeft', 'ic-xs') + 'Voltar para a loja</a></div>' +
   '</div></div>';
 }
@@ -3434,7 +3435,13 @@ document.addEventListener('click', function (e) {
   if (!el) return;
   const action = el.getAttribute('data-action');
   const id = el.getAttribute('data-id');
-  if (action === 'admin-logout') {
+  if (action === 'merchant-reset-password') {
+    if (!window.confirm('Resetar a senha do painel neste navegador? Você vai definir uma nova senha. Pedidos e produtos não são apagados. Para sincronizar pedidos, a nova senha precisa ser a mesma da conta do backend.')) return;
+    try { localStorage.removeItem(KEY.merchantAuth); localStorage.removeItem(KEY.merchantLock); } catch (e) {}
+    setMerchantSession(false);
+    showToast('Senha resetada. Defina uma nova senha.');
+    renderApp();
+  } else if (action === 'admin-logout') {
     setMerchantSession(false);
     showToast('Você saiu do painel.');
     navigateTo('#/home');
