@@ -786,6 +786,7 @@ body.admin-mode #app{padding:0}
         <h4>Minha Maxtyzz</h4>
         <a href="#/conta">Minha conta</a>
         <a href="#/conta/pedidos">Meus pedidos</a>
+        <a href="#/pedir-produto">Pedir um produto</a>
         <a href="#/carrinho">Carrinho</a>
         <a href="#/entrar">Entrar</a>
         <a href="#/cadastro">Criar cadastro</a>
@@ -1270,10 +1271,11 @@ const KEY = {
   merchantAuth: 'mxz_merchant_auth_v2_reset_20261217',
   merchantLock: 'mxz_merchant_lock_v2_reset_20261217',
   merchantSession: 'mxz_merchant_session_v1',
-  lastCustomer: 'mxz_last_customer_v1'
+  lastCustomer: 'mxz_last_customer_v1',
+  productRequests: 'mxz_product_requests_v1'
 };
 
-let DB = { products: [], settings: {}, orders: [], suppliers: [], customers: [] };
+let DB = { products: [], settings: {}, orders: [], suppliers: [], customers: [], productRequests: [] };
 /* Backend de pedidos (Supabase): preencher apos criar projeto e validar RLS.
    publishableKey e publica por design; NUNCA usar secret/service_role aqui. */
 const BACKEND_ORDERS = { url: 'https://vljgnemojjkqvhoyrktj.supabase.co', publishableKey: 'sb_publishable_HkdoVOhZBxA8Pdk84L7Ayg_2nsBwde2', ownerEmail: 'marduke340@gmail.com' };
@@ -1285,6 +1287,17 @@ async function submitOrderToBackend(order){
       method:'POST',
       headers:{'apikey':BACKEND_ORDERS.publishableKey,'Authorization':'Bearer '+BACKEND_ORDERS.publishableKey,'Content-Type':'application/json','Prefer':'return=minimal'},
       body:JSON.stringify({id:order.id,payload:order,payment_status:order.paymentStatus,shipping_status:order.shippingStatus})
+    });
+    return r.ok;
+  }catch(e){return false;}
+}
+async function submitProductRequestToBackend(req){
+  if(!backendOrdersEnabled()) return false;
+  try{
+    const r=await fetch(BACKEND_ORDERS.url.replace(/\/$/,'')+'/rest/v1/orders',{
+      method:'POST',
+      headers:{'apikey':BACKEND_ORDERS.publishableKey,'Authorization':'Bearer '+BACKEND_ORDERS.publishableKey,'Content-Type':'application/json','Prefer':'return=minimal'},
+      body:JSON.stringify({id:req.id,payload:req,payment_status:'Pedido de produto',shipping_status:req.status})
     });
     return r.ok;
   }catch(e){return false;}
@@ -1308,11 +1321,21 @@ async function syncBackendOrders(password){
   try{
     const remote=await fetchOrdersFromBackend(password);
     if(!remote) return false;
+    const remoteOrders=remote.filter(function(o){return o.type!=='product_request';});
+    const remoteRequests=remote.filter(function(o){return o.type==='product_request';});
     const byId={};
-    DB.orders.forEach(function(o){byId[o.id]=o;});
-    remote.forEach(function(o){byId[o.id]=o;});
+    DB.orders.filter(function(o){return o.type!=='product_request';}).forEach(function(o){byId[o.id]=o;});
+    remoteOrders.forEach(function(o){byId[o.id]=o;});
     DB.orders=Object.values(byId).sort(function(a,b){return String(b.createdAt||'').localeCompare(String(a.createdAt||''));});
     writeLS(KEY.orders,DB.orders);
+    const reqById={};
+    (DB.productRequests||[]).forEach(function(r){reqById[r.id]=r;});
+    remoteRequests.forEach(function(r){
+      const local=reqById[r.id];
+      if(!local || String(r.updatedAt||r.createdAt||'')>=String(local.updatedAt||local.createdAt||'')) reqById[r.id]=r;
+    });
+    DB.productRequests=Object.values(reqById).sort(function(a,b){return String(b.createdAt||'').localeCompare(String(a.createdAt||''));});
+    writeLS(KEY.productRequests,DB.productRequests);
     return true;
   }catch(e){return false;}
 }
@@ -1407,12 +1430,17 @@ function ensureStore() {
   const customers = readLS(KEY.customers, null);
   DB.customers = Array.isArray(customers) ? customers : [];
   if (!Array.isArray(customers)) writeLS(KEY.customers, []);
+
+  const productRequests = readLS(KEY.productRequests, null);
+  DB.productRequests = Array.isArray(productRequests) ? productRequests : [];
+  if (!Array.isArray(productRequests)) writeLS(KEY.productRequests, []);
 }
 function saveProducts() { return writeLS(KEY.products, DB.products); }
 function saveSettings() { return writeLS(KEY.settings, DB.settings); }
 function saveOrders() { return writeLS(KEY.orders, DB.orders); }
 function saveSuppliers() { return writeLS(KEY.suppliers, DB.suppliers); }
 function saveCustomers() { return writeLS(KEY.customers, DB.customers); }
+function saveProductRequests() { return writeLS(KEY.productRequests, DB.productRequests); }
 function getProduct(id) { return DB.products.find(function (p) { return p.id === id; }); }
 function activeProducts() { return DB.products.filter(function (p) { return p.status === 'ativo' || p.status === 'esgotado'; }); }
 function categoryOf(slug) { return CATEGORIES.find(function (c) { return c.slug === slug; }) || CATEGORIES[0]; }
@@ -1966,6 +1994,65 @@ function renderCart() {
     '</div></div>';
 }
 
+/* ---------------- pedir produto ---------------- */
+function renderProductRequest() {
+  return '<div class="container"><div class="page-head">' + crumbs([{ label: 'Pedir um produto' }]) +
+    '<span class="eyebrow"><span class="dot"></span>Curadoria Maxtyzz</span><h1 class="page-title">Não achou o que queria?</h1>' +
+    '<p class="page-lead">Peça o produto pelo nome: a gente avalia preço, fornecedor e qualidade e, se aprovar, lança no site e avisa você no contato informado.</p></div>' +
+    '<div class="help-grid"><div class="profile-card"><h3>' + icon('heart', 'ic-sm') + 'Pedir um produto</h3>' +
+    '<div class="alert" id="pr-alert"></div>' +
+    '<form data-form="product-request" novalidate><div class="form-grid">' +
+      fieldHTML({ id: 'pr-product', label: 'Nome do produto que você quer', required: true, maxlength: 160, placeholder: 'Ex.: Fone bluetooth com cancelamento de ruído', span: 2 }) +
+      fieldHTML({ id: 'pr-name', label: 'Seu nome', required: true, maxlength: 80, placeholder: 'Como podemos te chamar?', autocomplete: 'name' }) +
+      fieldHTML({ id: 'pr-contact', label: 'WhatsApp ou e-mail para avisar', required: true, maxlength: 120, placeholder: '(84) 99999-9999 ou voce@email.com', hint: 'Só usamos para avisar se o produto entrar no site.' }) +
+      fieldHTML({ id: 'pr-details', label: 'Detalhes ou link de referência', type: 'textarea', optional: true, placeholder: 'Cor, tamanho, modelo, ou cole o link de onde você viu o produto.', span: 2 }) +
+      fieldHTML({ id: 'pr-maxprice', label: 'Preço máximo que você pagaria (R$)', optional: true, maxlength: 20, inputmode: 'decimal', placeholder: 'Ex.: 80,00' }) +
+    '</div>' +
+    '<button class="btn btn-primary btn-block btn-lg" type="submit" id="pr-submit" style="margin-top:12px">' + icon('heart', 'ic-sm') + 'Enviar pedido de produto</button>' +
+    '<div class="tiny muted" style="margin-top:8px">Enviar não é uma compra e não gera cobrança. A loja avalia cada pedido e só lança no site o que passar na curadoria, com preço e fornecedor conferidos.</div>' +
+    '</form><div id="pr-success"></div></div>' +
+    '<aside><div class="profile-card"><h3>' + icon('info', 'ic-sm') + 'Como funciona</h3>' +
+    '<p class="small muted" style="line-height:1.7"><b>1.</b> Você pede o produto pelo nome.<br><b>2.</b> A gente procura fornecedor, compara preço e avalia a qualidade.<br><b>3.</b> Se aprovar, o produto entra no site com link de pagamento e avisamos você.</p>' +
+    '<div class="divider"></div><a class="btn btn-outline btn-sm btn-block" href="#/ofertas">Ver o que já tem no site</a></div></aside>' +
+    '</div></div>';
+}
+async function handleProductRequestSubmit(form) {
+  clearFormErrors(form);
+  const fd = new FormData(form);
+  const product = String(fd.get('product') || '').trim();
+  const name = String(fd.get('name') || '').trim();
+  const contact = String(fd.get('contact') || '').trim();
+  const details = String(fd.get('details') || '').trim().slice(0, 1000);
+  const maxPrice = String(fd.get('maxprice') || '').trim();
+  if (product.length < 3) { setFieldError($('#pr-product'), 'Escreva o nome do produto.'); return; }
+  if (name.length < 2) { setFieldError($('#pr-name'), 'Escreva seu nome.'); return; }
+  if (!(/@/.test(contact) || contact.replace(/\D/g, '').length >= 8)) { setFieldError($('#pr-contact'), 'Informe um WhatsApp ou e-mail válido para avisarmos você.'); return; }
+  try {
+    const last = Number(localStorage.getItem('mxz_pr_last') || 0);
+    if (Date.now() - last < 60000) { showAlert('pr-alert', 'Você acabou de enviar um pedido. Aguarde um minutinho para enviar outro.', false); return; }
+  } catch (e) {}
+  const req = {
+    type: 'product_request',
+    id: 'PR-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase(),
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    product: product, customerName: name, contact: contact, details: details, maxPrice: maxPrice,
+    status: 'Aguardando avaliação'
+  };
+  const btn = $('#pr-submit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+  const ok = await submitProductRequestToBackend(req);
+  if (btn) { btn.disabled = false; btn.innerHTML = icon('heart', 'ic-sm') + 'Enviar pedido de produto'; }
+  if (!ok) {
+    showAlert('pr-alert', 'Não conseguimos enviar agora. Confira sua internet e tente de novo em instantes.', false);
+    return;
+  }
+  try { localStorage.setItem('mxz_pr_last', String(Date.now())); } catch (e) {}
+  form.reset();
+  const success = $('#pr-success');
+  if (success) success.innerHTML = '<div class="note" style="margin-top:12px">' + icon('check', 'ic-sm') + '<span><b>Pedido recebido!</b> Código <b>' + esc(req.id) + '</b>. Vamos avaliar “' + esc(product) + '” e, se entrar no site, avisamos você em ' + esc(contact) + '.</span></div>';
+  showToast('Pedido de produto enviado!');
+}
+
 /* ---------------- help + not found ---------------- */
 function renderHelp() {
   const faqs = [
@@ -1983,7 +2070,7 @@ function renderHelp() {
     '<aside><div class="profile-card"><h3>' + icon('heart', 'ic-sm') + 'Atendimento Maxtyzz</h3><p class="small muted" style="line-height:1.65">Nosso atendimento funciona de segunda a sexta, das 9h às 18h. Para agilizar, tenha o código do pedido em mãos.' + (DB.settings.whatsapp ? ' Você também pode falar pelo WhatsApp da loja.' : '') + '</p>' +
       (DB.settings.whatsapp ? '<a class="btn btn-primary btn-sm btn-block" style="margin-top:10px" target="_blank" rel="noopener" href="https://wa.me/' + esc(onlyDigits(DB.settings.whatsapp)) + '">' + icon('phone', 'ic-sm') + 'Falar no WhatsApp</a>' : '') +
       '<a class="btn btn-outline btn-sm btn-block" style="margin-top:7px" href="#/conta/pedidos">Acompanhar pedido</a><div class="divider"></div><div class="small strong">Frete grátis</div><p class="tiny muted">A partir de ' + money(DB.settings.freeShippingFrom) + ' em produtos elegíveis.</p><div class="small strong" style="margin-top:7px">Pagamento</div><p class="tiny muted">Pix ou cartão em até 12x. Parcelas com juros do cliente.</p></div>' +
-      '<div class="note" style="margin-top:10px">' + icon('info', 'ic-sm') + '<span>Quer sugerir um produto? Fale com a nossa curadoria. Adoramos descobrir achados com você.</span></div></aside></div></div>';
+      '<div class="note" style="margin-top:10px">' + icon('info', 'ic-sm') + '<span>Não achou o que queria? <a href="#/pedir-produto"><b>Peça o produto pelo nome</b></a> que a gente avalia e, se aprovar, lança no site.</span></div></aside></div></div>';
 }
 function renderNotFound() {
   return '<div class="container"><div class="not-found"><div class="nf-big">404</div><h1>Não encontramos esta página</h1><p>O endereço pode ter mudado ou o produto saiu da vitrine. Vamos voltar aos achados?</p><div style="display:flex;gap:7px;justify-content:center;flex-wrap:wrap"><a class="btn btn-primary" href="#/home">Voltar ao início</a><a class="btn btn-outline" href="#/ofertas">Ver ofertas</a></div></div></div>';
@@ -2709,7 +2796,7 @@ document.addEventListener('submit', function (e) {
   const form = e.target;
   const kind = form.getAttribute('data-form');
   if (!kind) return;
-  const flowKinds = ['search', 'customer-login', 'customer-register', 'profile-update', 'customer-address', 'checkout'];
+  const flowKinds = ['search', 'customer-login', 'customer-register', 'profile-update', 'customer-address', 'checkout', 'product-request'];
   if (flowKinds.indexOf(kind) === -1) return;
   e.preventDefault();
   if (kind === 'search') {
@@ -2720,6 +2807,7 @@ document.addEventListener('submit', function (e) {
   else if (kind === 'profile-update') { handleProfileUpdate(form); }
   else if (kind === 'customer-address') { handleAddressSubmit(form); }
   else if (kind === 'checkout') { submitCheckout(form); }
+  else if (kind === 'product-request') { handleProductRequestSubmit(form); }
 });
 document.addEventListener('change', function (e) {
   const sort = e.target.closest('[data-sort]');
@@ -2763,6 +2851,7 @@ document.addEventListener('input', function (e) {
 const ADMIN_SECTIONS = [
   { key: 'visao', label: 'Visão geral', icon: 'chart' },
   { key: 'pedidos', label: 'Pedidos', icon: 'package' },
+  { key: 'solicitacoes', label: 'Pedidos de produto', icon: 'heart' },
   { key: 'produtos', label: 'Produtos', icon: 'box' },
   { key: 'fornecedores', label: 'Fornecedores', icon: 'users' },
   { key: 'precificacao', label: 'Precificação', icon: 'tag' },
@@ -2909,6 +2998,7 @@ function renderAdminArea(route) {
   let content = '';
   if (section === 'visao') content = renderAdminOverview();
   else if (section === 'pedidos') content = renderAdminOrders();
+  else if (section === 'solicitacoes') content = renderAdminProductRequests();
   else if (section === 'produtos') content = renderAdminProducts();
   else if (section === 'fornecedores') content = renderAdminSuppliers();
   else if (section === 'precificacao') content = renderAdminPricing();
@@ -2961,6 +3051,7 @@ function renderAdminOverview() {
       '<div class="admin-card"><div class="admin-card-head"><h2>' + icon('alert', 'ic-sm') + 'Precisa de atenção</h2></div>' +
         '<div class="summary-line"><span>Aguardando pagamento</span><b>' + DB.orders.filter(function (o) { return o.paymentStatus === 'Aguardando pagamento'; }).length + '</b></div>' +
         '<div class="summary-line"><span>Para preparar e enviar</span><b>' + toShip + '</b></div>' +
+        '<div class="summary-line"><span><a href="#/lojista/solicitacoes">Pedidos de produto aguardando avaliação</a></span><b>' + (DB.productRequests || []).filter(function (r) { return r.status === 'Aguardando avaliação' || r.status === 'Em avaliação'; }).length + '</b></div>' +
         '<div class="summary-line"><span>Estoque baixo (5 ou menos)</span><b>' + lowStock.length + '</b></div>' +
         '<div class="divider"></div>' +
         (lowStock.length ? lowStock.slice(0, 4).map(function (p) { return '<div class="row" style="padding:4px 0"><span class="grow small" style="font-weight:600">' + esc(p.name) + '</span><span class="pill pill-orange">' + parseInt(p.stock, 10) + ' un.</span></div>'; }).join('') : '<div class="tiny muted">Nenhum produto com estoque baixo agora.</div>') +
@@ -2999,6 +3090,33 @@ function renderAdminOrders() {
           '<div class="order-actions"><button class="btn btn-primary btn-xs" type="submit">' + icon('save', 'ic-xs') + 'Salvar atualização</button><button class="btn ' + (o.supplierBought ? 'btn-soft' : 'btn-outline') + ' btn-xs" type="button" data-action="admin-order-supplier" data-id="' + escapeAttr(o.id) + '">' + icon(o.supplierBought ? 'check' : 'bag', 'ic-xs') + (o.supplierBought ? 'Compra no fornecedor registrada' : 'Marcar compra no fornecedor') + '</button>' + (o.paymentLink ? '<button class="btn btn-outline btn-xs" type="button" data-action="copy-text" data-value="' + escapeAttr(o.paymentLink) + '">' + icon('copy', 'ic-xs') + 'Copiar link de pagamento</button>' : '<span class="tiny muted">Sem link de pagamento no pedido</span>') + '</div>' +
         '</form></div>';
       }).join('') : adminEmpty('package', 'Nenhum pedido registrado', 'Assim que uma compra for finalizada, o pedido aparece aqui para acompanhamento.')) +
+    '</div>';
+}
+
+/* ---------------- pedidos de produto (painel) ---------------- */
+const PRODUCT_REQUEST_STATUSES = ['Aguardando avaliação', 'Em avaliação', 'Aprovado — lançar no site', 'Lançado no site', 'Não aprovado'];
+let pendingRequestLaunchId = null;
+function renderAdminProductRequests() {
+  const list = DB.productRequests || [];
+  const waiting = list.filter(function (r) { return r.status === 'Aguardando avaliação' || r.status === 'Em avaliação'; }).length;
+  return adminPageHead('Pedidos de produto', 'Clientes pedem pelo nome na página “Pedir um produto”. Avalie fornecedor, preço e qualidade; aprovando, lance no site e avise o cliente no contato.', '') +
+    '<div class="admin-card"><div class="admin-card-head"><h2>' + icon('heart', 'ic-sm') + 'Solicitações <span class="pill pill-purple">' + list.length + '</span></h2><span class="muted">' + waiting + ' aguardando avaliação</span></div>' +
+    '<div class="note note-orange" style="margin-bottom:11px">' + icon('info', 'ic-sm') + '<span>Os pedidos chegam ao sincronizar no login do painel (mesma senha do backend). Antes de lançar: confira custo total e margem pela tabela, foto real do anúncio e link de pagamento Mercado Pago próprio — nunca lance suplementação nem produto de R$ 700+ na revenda.</span></div>' +
+    (list.length ? list.map(function (r) {
+      return '<div class="order-manage"><form data-form="admin-product-request">' +
+        '<input type="hidden" name="request-id" value="' + escapeAttr(r.id) + '">' +
+        '<div class="order-manage-top"><div><b>' + esc(r.product) + '</b><span>' + esc(r.id) + ' • ' + fmtDateTime(r.createdAt) + ' • ' + esc(r.customerName || 'Cliente') + ' • ' + esc(r.contact || '') + '</span></div>' +
+        '<span class="pill pill-purple">' + esc(r.status || 'Aguardando avaliação') + '</span></div>' +
+        (r.details ? '<div class="order-items-line"><b style="color:var(--ink)">Detalhes:</b> ' + esc(r.details) + '</div>' : '') +
+        (r.maxPrice ? '<div class="order-items-line"><b style="color:var(--ink)">Preço máximo do cliente:</b> R$ ' + esc(r.maxPrice) + '</div>' : '') +
+        '<div class="order-manage-grid"><div class="field"><label>Status da avaliação</label><select name="request-status">' +
+          PRODUCT_REQUEST_STATUSES.map(function (st) { return '<option value="' + escapeAttr(st) + '"' + (r.status === st ? ' selected' : '') + '>' + esc(st) + '</option>'; }).join('') +
+        '</select></div></div>' +
+        '<div class="order-actions"><button class="btn btn-primary btn-xs" type="submit">' + icon('save', 'ic-xs') + 'Salvar status</button>' +
+        '<button class="btn btn-soft btn-xs" type="button" data-action="admin-request-launch" data-id="' + escapeAttr(r.id) + '">' + icon('plus', 'ic-xs') + 'Lançar no site</button>' +
+        '<button class="btn btn-outline btn-xs" type="button" data-action="copy-text" data-value="' + escapeAttr(r.contact || '') + '">' + icon('copy', 'ic-xs') + 'Copiar contato</button></div>' +
+      '</form></div>';
+    }).join('') : adminEmpty('heart', 'Nenhum pedido de produto ainda', 'Quando um cliente pedir um produto pelo nome na loja, ele aparece aqui para você avaliar e lançar.')) +
     '</div>';
 }
 
@@ -3231,6 +3349,11 @@ function handleProductSave(form) {
     });
   }
   if (!saveProducts()) return;
+  if (pendingRequestLaunchId) {
+    const req = (DB.productRequests || []).find(function (r) { return r.id === pendingRequestLaunchId; });
+    if (req) { req.status = 'Lançado no site'; req.updatedAt = new Date().toISOString(); saveProductRequests(); }
+    pendingRequestLaunchId = null;
+  }
   editingProductId = null;
   editingProductImages = [];
   closeModal();
@@ -3446,6 +3569,15 @@ document.addEventListener('click', function (e) {
     showToast('Você saiu do painel.');
     navigateTo('#/home');
   } else if (action === 'admin-product-new') { openProductModal(null); }
+  else if (action === 'admin-request-launch') {
+    const req = (DB.productRequests || []).find(function (r) { return r.id === id; });
+    if (!req) return;
+    pendingRequestLaunchId = req.id;
+    openProductModal(null);
+    const nameEl = $('#prod-name'); if (nameEl) nameEl.value = req.product || '';
+    const descEl = $('#prod-description'); if (descEl && req.details) descEl.value = req.details;
+    showToast('Confira custo, foto e link de pagamento antes de salvar.');
+  }
   else if (action === 'admin-product-edit') { openProductModal(id); }
   else if (action === 'admin-product-delete') {
     const p = getProduct(id);
@@ -3504,7 +3636,7 @@ document.addEventListener('change', function (e) {
 document.addEventListener('submit', function (e) {
   const form = e.target;
   const kind = form.getAttribute('data-form');
-  const adminKinds = ['merchant-setup', 'merchant-login', 'merchant-change-password', 'admin-product', 'admin-supplier', 'admin-settings', 'admin-order'];
+  const adminKinds = ['merchant-setup', 'merchant-login', 'merchant-change-password', 'admin-product', 'admin-supplier', 'admin-settings', 'admin-order', 'admin-product-request'];
   if (adminKinds.indexOf(kind) === -1) return;
   e.preventDefault();
   if (kind === 'merchant-setup') handleMerchantSetup(form);
@@ -3523,6 +3655,16 @@ document.addEventListener('submit', function (e) {
     order.updatedAt = new Date().toISOString();
     saveOrders();
     showToast('Pedido ' + order.id + ' atualizado.');
+    renderApp();
+  }
+  else if (kind === 'admin-product-request') {
+    const fd = new FormData(form);
+    const req = (DB.productRequests || []).find(function (r) { return r.id === String(fd.get('request-id') || ''); });
+    if (!req) return;
+    req.status = String(fd.get('request-status') || req.status);
+    req.updatedAt = new Date().toISOString();
+    saveProductRequests();
+    showToast('Solicitação ' + req.id + ': ' + req.status);
     renderApp();
   }
 });
@@ -3578,6 +3720,7 @@ function routeTitle(route) {
   if (route.name === 'entrar') return 'Entrar';
   if (route.name === 'cadastro') return 'Criar conta';
   if (route.name === 'ajuda') return 'Central de ajuda';
+  if (route.name === 'pedir-produto') return 'Pedir um produto';
   if (route.name === 'lojista') return 'Painel do lojista';
   return 'Página não encontrada';
 }
@@ -3606,6 +3749,7 @@ function renderApp() {
     else if (route.name === 'cadastro') html = renderRegister();
     else if (route.name === 'conta') html = renderAccount(route);
     else if (route.name === 'ajuda') html = renderHelp();
+    else if (route.name === 'pedir-produto') html = renderProductRequest();
     else html = renderNotFound();
   } catch (error) {
     html = '<div class="container"><div class="empty-state" style="margin-top:30px"><div class="empty-icon">' + icon('alert', 'ic-lg') + '</div><h3>Não foi possível carregar esta página</h3><p>Recarregue a página para tentar novamente. Seus dados continuam salvos neste navegador.</p><a class="btn btn-primary btn-sm" href="#/home">Voltar ao início</a></div></div>';
