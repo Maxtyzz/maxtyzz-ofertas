@@ -1317,6 +1317,68 @@ async function syncBackendOrders(password){
   }catch(e){return false;}
 }
 
+/* Analytics gratuito (Abacus, sem cadastro e sem dados pessoais):
+   conta 1 acesso por visita/sessão do navegador. Só grava números
+   (total + dia), nada de nome, e-mail ou endereço. É uma noção de
+   movimento da loja, não um número exato de pessoas. */
+const ANALYTICS = { base: 'https://abacus.jasoncameron.dev', namespace: 'maxtyzz-ofertas-2026' };
+function analyticsDateKey(offsetDays) {
+  try {
+    const txt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const m = txt.match(/(\d{4})-(\d{2})-(\d{2})/);
+    let base;
+    if (m) base = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    else { const n = new Date(); base = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); }
+    return new Date(base + (offsetDays || 0) * 86400000).toISOString().slice(0, 10);
+  } catch (e) { return new Date().toISOString().slice(0, 10); }
+}
+function analyticsHit(key) {
+  try {
+    fetch(ANALYTICS.base + '/hit/' + ANALYTICS.namespace + '/' + key, { cache: 'no-store', referrerPolicy: 'no-referrer', keepalive: true }).catch(function () {});
+  } catch (e) {}
+}
+function trackSiteVisit() {
+  try {
+    if (navigator.webdriver) return;
+    if ((location.hash || '').indexOf('#/lojista') === 0) return;
+    if (sessionStorage.getItem('mxz_visit_counted')) return;
+    sessionStorage.setItem('mxz_visit_counted', '1');
+  } catch (e) {}
+  analyticsHit('acessos-total');
+  analyticsHit('acessos-' + analyticsDateKey(0));
+}
+async function analyticsGet(key) {
+  try {
+    const r = await fetch(ANALYTICS.base + '/get/' + ANALYTICS.namespace + '/' + key, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+    if (r.status === 404) return 0;
+    if (!r.ok) return null;
+    const d = await r.json();
+    return typeof d.value === 'number' ? d.value : null;
+  } catch (e) { return null; }
+}
+async function loadAccessCounter() {
+  const totalEl = $('#kpi-acessos-total');
+  if (!totalEl) return;
+  const days = [];
+  for (let i = 6; i >= 0; i--) days.push(analyticsDateKey(-i));
+  const results = await Promise.all([analyticsGet('acessos-total')].concat(days.map(function (d) { return analyticsGet('acessos-' + d); })));
+  const total = results[0];
+  const perDay = results.slice(1);
+  const fmt = function (v) { return v == null ? '—' : v.toLocaleString('pt-BR'); };
+  totalEl.textContent = fmt(total);
+  const hojeEl = $('#kpi-acessos-hoje');
+  if (hojeEl) hojeEl.textContent = fmt(perDay[perDay.length - 1]);
+  const soma7 = perDay.every(function (v) { return v == null; }) ? null : perDay.reduce(function (a, v) { return a + (v || 0); }, 0);
+  const seteEl = $('#kpi-acessos-7dias');
+  if (seteEl) seteEl.textContent = fmt(soma7);
+  const listEl = $('#acessos-7dias');
+  if (listEl) {
+    listEl.textContent = total == null
+      ? 'Contador indisponível agora. Recarregue o painel daqui a pouco.'
+      : days.map(function (d, i) { return d.slice(8, 10) + '/' + d.slice(5, 7) + ': ' + fmt(perDay[i]); }).join('  •  ');
+  }
+}
+
 function readLS(key, fb) {
   try { const raw = localStorage.getItem(key); return raw == null ? fb : safeParse(raw, fb); }
   catch (e) { return fb; }
@@ -2878,6 +2940,15 @@ function renderAdminOverview() {
       '<div class="kpi"><span class="k-icon">' + icon('clock', 'ic-sm') + '</span><span>A receber</span><b>' + money(pending) + '</b><small>aguardando confirmação</small></div>' +
       '<div class="kpi"><span class="k-icon">' + icon('tag', 'ic-sm') + '</span><span>Ticket médio</span><b>' + money(valid.length ? sales / valid.length : 0) + '</b><small>por pedido registrado</small></div>' +
     '</div>' +
+    '<div class="admin-card"><div class="admin-card-head"><h2>' + icon('chart', 'ic-sm') + 'Acessos ao site</h2><span class="muted">contador gratuito desde 17/12/2026</span></div>' +
+      '<div class="kpi-grid" style="margin-bottom:0">' +
+        '<div class="kpi"><span class="k-icon">' + icon('chart', 'ic-sm') + '</span><span>Acessos no total</span><b id="kpi-acessos-total">…</b><small>desde que o contador entrou</small></div>' +
+        '<div class="kpi"><span class="k-icon">' + icon('clock', 'ic-sm') + '</span><span>Acessos hoje</span><b id="kpi-acessos-hoje">…</b><small>dia de hoje (horário de Brasília)</small></div>' +
+        '<div class="kpi"><span class="k-icon">' + icon('package', 'ic-sm') + '</span><span>Últimos 7 dias</span><b id="kpi-acessos-7dias">…</b><small>soma da semana</small></div>' +
+      '</div>' +
+      '<div id="acessos-7dias" class="tiny muted" style="margin-top:10px">Carregando acessos…</div>' +
+      '<div class="tiny muted" style="margin-top:6px">Conta 1 acesso por visita (sessão do navegador), sem guardar dados pessoais. É uma noção de movimento, não o número exato de pessoas. Abrir este painel não conta como acesso.</div>' +
+    '</div>' +
     '<div class="admin-grid-2">' +
       '<div class="admin-card"><div class="admin-card-head"><h2>' + icon('chart', 'ic-sm') + 'Vendas dos últimos 7 dias</h2><span class="muted">' + money(round2(days.reduce(function (a, d) { return a + d.value; }, 0))) + '</span></div>' +
         '<div class="chart-wrap">' + days.map(function (d) {
@@ -3541,6 +3612,7 @@ function renderApp() {
   if (!isAdmin) renderDrawer();
   if (route.name === 'lojista' && getMerchantAuth() && merchantLoggedIn()) {
     if (route.parts[1] === 'precificacao') recalcPricingTool();
+    if (!route.parts[1] || route.parts[1] === 'visao') loadAccessCounter();
   }
 }
 function handleHashRoute() {
@@ -3558,6 +3630,7 @@ function initApp() {
   syncHeaderAccount();
   syncBadges();
   renderApp();
+  trackSiteVisit();
   window.addEventListener('hashchange', handleHashRoute);
   window.addEventListener('storage', function (event) {
     if (!event || !event.key) return;
